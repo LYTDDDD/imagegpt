@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>批量婚纱照生成器</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #0f0e0d; --surface: #1c1a18; --surface2: #252220; --border: #332f2b;
+    --text: #e8e0d8; --text2: #9a8e82; --text3: #6b6058;
+    --accent: #c9a96e; --accent2: #d4b87a; --danger: #e05555; --success: #4caf50;
+    --radius: 8px; --font: "Noto Sans SC", system-ui, sans-serif;
+  }
+  body { font-family: var(--font); background: var(--bg); color: var(--text); min-height: 100vh; }
+
+  .app { display: grid; grid-template-columns: 360px 1fr; min-height: 100vh; }
+
+  .sidebar {
+    background: var(--surface); border-right: 1px solid var(--border);
+    padding: 24px 20px; display: flex; flex-direction: column; gap: 16px;
+    overflow-y: auto; max-height: 100vh; position: sticky; top: 0;
+  }
+  .sidebar h1 { font-size: 16px; font-weight: 700; color: var(--accent); letter-spacing: 0.02em; }
+  .sidebar h1 small { font-weight: 400; font-size: 11px; color: var(--text3); margin-left: 6px; }
+
+  .field { display: flex; flex-direction: column; gap: 5px; }
+  .field label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text2); }
+  .field input, .field select, .field textarea {
+    padding: 9px 11px; border: 1px solid var(--border); border-radius: var(--radius);
+    font-family: var(--font); font-size: 13px; background: var(--surface2);
+    color: var(--text); outline: none; width: 100%;
+  }
+  .field input:focus, .field textarea:focus { border-color: var(--accent); }
+  .field textarea { resize: vertical; min-height: 60px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+  .upload-zone {
+    border: 2px dashed var(--border); border-radius: var(--radius);
+    padding: 14px; text-align: center; cursor: pointer;
+    transition: border-color .2s, background .2s; position: relative;
+    min-height: 70px; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 4px;
+  }
+  .upload-zone:hover { border-color: var(--accent); background: rgba(201,169,110,0.05); }
+  .upload-zone input[type="file"] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .upload-zone .icon { font-size: 18px; opacity: 0.4; }
+  .upload-zone .lbl { font-size: 12px; color: var(--text2); }
+  .upload-zone .sub { font-size: 10px; color: var(--text3); }
+  .upload-zone .count { font-size: 11px; color: var(--accent); margin-top: 4px; }
+
+  .upload-zone.has-files { padding: 8px; align-content: flex-start; max-height: 160px; overflow-y: auto; }
+  .upload-zone.has-files .placeholder { display: none; }
+  .thumb { width: 48px; height: 48px; object-fit: cover; border-radius: 4px; display: inline-block; margin: 2px; }
+
+  .btn {
+    padding: 12px; border: none; border-radius: var(--radius);
+    font-family: var(--font); font-size: 13px; font-weight: 600;
+    cursor: pointer; transition: opacity .15s; letter-spacing: 0.3px; width: 100%;
+  }
+  .btn-primary { background: var(--accent); color: #1a1715; }
+  .btn-primary:hover { opacity: 0.85; }
+  .btn-primary:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-danger { background: var(--danger); color: #fff; margin-top: 8px; }
+  .btn-danger:hover { opacity: 0.85; }
+
+  .main { padding: 24px; overflow-y: auto; }
+
+  .progress-bar {
+    background: var(--surface2); border-radius: 6px; height: 8px; overflow: hidden; margin-bottom: 16px;
+  }
+  .progress-bar .fill {
+    height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent2));
+    border-radius: 6px; transition: width 0.4s ease;
+  }
+
+  .stats {
+    display: flex; gap: 16px; margin-bottom: 20px; font-size: 12px; color: var(--text2);
+  }
+  .stats span b { color: var(--text); font-weight: 600; }
+
+  .task-list { display: flex; flex-direction: column; gap: 12px; }
+
+  .task {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    overflow: hidden; transition: border-color .2s;
+  }
+  .task.processing { border-color: var(--accent); }
+  .task.done { border-color: var(--success); }
+  .task.failed { border-color: var(--danger); }
+
+  .task-header {
+    padding: 10px 14px; display: flex; align-items: center; gap: 10px;
+    font-size: 13px; font-weight: 500;
+  }
+  .task-header .num {
+    width: 24px; height: 24px; border-radius: 50%; background: var(--surface2);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 11px; color: var(--text2); flex-shrink: 0;
+  }
+  .task-header .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .task-header .status-badge {
+    font-size: 11px; padding: 2px 8px; border-radius: 10px; font-weight: 600;
+  }
+  .task-header .status-badge.pending { background: var(--surface2); color: var(--text3); }
+  .task-header .status-badge.processing { background: rgba(201,169,110,0.15); color: var(--accent); }
+  .task-header .status-badge.done { background: rgba(76,175,80,0.15); color: var(--success); }
+  .task-header .status-badge.failed { background: rgba(224,85,85,0.15); color: var(--danger); }
+
+  .task-body { padding: 0 14px 14px; }
+
+  .task-result {
+    display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: start;
+  }
+  .task-result img {
+    width: 120px; height: 180px; object-fit: cover; border-radius: 6px;
+    background: var(--surface2);
+  }
+  .task-result .info { font-size: 12px; color: var(--text2); display: flex; flex-direction: column; gap: 6px; }
+  .task-result .info .time { color: var(--text3); }
+  .task-result .info a {
+    display: inline-block; padding: 4px 12px; background: var(--surface2);
+    border: 1px solid var(--border); border-radius: 4px; color: var(--accent);
+    text-decoration: none; font-size: 11px; font-weight: 600; cursor: pointer;
+  }
+  .task-result .info a:hover { border-color: var(--accent); }
+
+  .task-error { font-size: 12px; color: var(--danger); padding: 4px 0; }
+
+  .empty {
+    display: flex; flex-direction: column; align-items: center;
+    justify-content: center; height: 60vh; color: var(--text3); text-align: center; gap: 12px;
+  }
+  .empty p { font-size: 13px; line-height: 1.6; }
+
+  .key-toggle {
+    position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+    background: none; border: none; cursor: pointer; color: var(--text3); font-size: 14px;
+  }
+  .key-field { position: relative; }
+  .key-field input { padding-right: 32px; }
+
+  .delay-info {
+    font-size: 11px; color: var(--text3); text-align: center; margin-top: 4px;
+  }
+
+  @media (max-width: 768px) {
+    .app { grid-template-columns: 1fr; }
+    .sidebar { max-height: none; position: static; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <h1>批量婚纱照生成器<small>GPT-Image-2</small></h1>
+
+    <div class="field">
+      <label>API Base URL</label>
+      <input type="text" id="apiBase" value="http://localhost:5502">
+    </div>
+
+    <div class="field key-field">
+      <label>API Key</label>
+      <input type="password" id="apiKey" value="" placeholder="sk-..." autocomplete="off">
+      <button class="key-toggle" onclick="toggleKey()">&#128065;</button>
+    </div>
+
+    <div class="field">
+      <label>合照照片（批量上传）</label>
+      <div class="upload-zone" id="srcZone">
+        <input type="file" accept="image/*" id="srcFiles" multiple onchange="onSrcSelect()">
+        <div class="placeholder">
+          <div class="icon">&#128444;</div>
+          <div class="lbl">点击或拖放合照</div>
+          <div class="sub">支持多选，PNG / JPG</div>
+        </div>
+        <div class="count" id="srcCount"></div>
+      </div>
+    </div>
+
+    <div class="field">
+      <label>参考妆造图（单张）</label>
+      <div class="upload-zone" id="styleZone">
+        <input type="file" accept="image/*" id="styleFile" onchange="onStyleSelect()">
+        <div class="placeholder">
+          <div class="icon">&#127873;</div>
+          <div class="lbl">点击或拖放参考图</div>
+          <div class="sub">妆造 / 背景 / 风格参考</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="field">
+      <label>Prompt</label>
+      <textarea id="prompt">Image 1 is a couple photo with two people. Keep BOTH people from image 1 - their faces, poses, body positions and the couple composition. Apply the wedding makeup, hairstyle, dress, background and lighting style from image 2 to BOTH people. Generate a professional wedding photograph with both people.</textarea>
+    </div>
+
+    <div class="row">
+      <div class="field">
+        <label>Size</label>
+        <select id="size">
+          <option value="1024x1536">1024x1536 (1.5K)</option>
+          <option value="1536x1024">1536x1024 (1.5K 横)</option>
+          <option value="1024x1024">1024x1024 (1K)</option>
+          <option value="2048x3072">2048x3072 (4K)</option>
+          <option value="3072x2048">3072x2048 (4K 横)</option>
+          <option value="2048x2048">2048x2048 (2K 方)</option>
+          <option value="4096x6144" selected>4096x6144 (6K 最高)</option>
+          <option value="6144x4096">6144x4096 (6K 横)</option>
+          <option value="4096x4096">4096x4096 (4K 方)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Quality</label>
+        <select id="quality">
+          <option value="high" selected>high</option>
+          <option value="auto">auto</option>
+          <option value="medium">medium</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="field">
+        <label>请求间隔(秒)</label>
+        <input type="number" id="delay" value="90" min="30" max="300" step="10">
+      </div>
+      <div class="field">
+        <label>失败重试</label>
+        <select id="retries">
+          <option value="3" selected>3次</option>
+          <option value="5">5次</option>
+          <option value="0">不重试</option>
+        </select>
+      </div>
+    </div>
+
+    <button class="btn btn-primary" id="btnStart" onclick="startBatch()">开始批量生成</button>
+    <button class="btn btn-danger" id="btnStop" onclick="stopBatch()" style="display:none">停止</button>
+    <div class="delay-info" id="delayInfo"></div>
+  </aside>
+
+  <main class="main" id="main">
+    <div class="empty" id="emptyState">
+      <p>上传合照和参考妆造图<br>点击「开始批量生成」</p>
+    </div>
+  </main>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let stopped = false;
+let tasks = [];
+
+// 保存 API Key
+const savedKey = localStorage.getItem('openai_api_key');
+if (savedKey) $('apiKey').value = savedKey;
+
+function toggleKey() {
+  const inp = $('apiKey');
+  inp.type = inp.type === 'password' ? 'text' : 'password';
+}
+
+function fileToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = reject;
+    r.readAsDataURL(file);
+  });
+}
+
+function onSrcSelect() {
+  const zone = $('srcZone');
+  const files = $('srcFiles').files;
+  if (!files.length) return;
+  zone.classList.add('has-files');
+  zone.querySelectorAll('.thumb').forEach(el => el.remove());
+  for (const f of files) {
+    const reader = new FileReader();
+    reader.onload = e => {
+      const img = document.createElement('img');
+      img.className = 'thumb';
+      img.src = e.target.result;
+      zone.appendChild(img);
+    };
+    reader.readAsDataURL(f);
+  }
+  $('srcCount').textContent = `${files.length} 张合照`;
+}
+
+function onStyleSelect() {
+  const zone = $('styleZone');
+  const file = $('styleFile').files[0];
+  if (!file) return;
+  zone.classList.add('has-files');
+  zone.querySelectorAll('.thumb').forEach(el => el.remove());
+  const reader = new FileReader();
+  reader.onload = e => {
+    const img = document.createElement('img');
+    img.className = 'thumb';
+    img.src = e.target.result;
+    img.style.width = '100%';
+    img.style.height = '80px';
+    zone.appendChild(img);
+  };
+  reader.readAsDataURL(file);
+}
+
+// 拖放
+document.querySelectorAll('.upload-zone').forEach(zone => {
+  zone.addEventListener('dragover', e => { e.preventDefault(); zone.style.borderColor = 'var(--accent)'; });
+  zone.addEventListener('dragleave', () => { zone.style.borderColor = ''; });
+  zone.addEventListener('drop', e => {
+    e.preventDefault(); zone.style.borderColor = '';
+    const input = zone.querySelector('input[type="file"]');
+    if (e.dataTransfer.files.length) {
+      input.files = e.dataTransfer.files;
+      if (input.id === 'srcFiles') onSrcSelect();
+      else onStyleSelect();
+    }
+  });
+});
+
+function getBase() { return $('apiBase').value.trim().replace(/\/+$/, ''); }
+
+async function callAPI(srcDataUrl, styleDataUrl, retryCount = 0) {
+  const base = getBase();
+  const apiKey = $('apiKey').value.trim();
+
+  const body = JSON.stringify({
+    model: 'gpt-image-2',
+    prompt: $('prompt').value.trim(),
+    size: $('size').value,
+    quality: $('quality').value,
+    response_format: 'b64_json',
+    images: [{ image_url: srcDataUrl }, { image_url: styleDataUrl }],
+  });
+
+  const res = await fetch(`${base}/v1/images/edits`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${apiKey}`,
+    },
+    body,
+  });
+
+  const json = await res.json();
+
+  if (json.data && json.data[0] && json.data[0].b64_json) {
+    return { success: true, b64: json.data[0].b64_json };
+  }
+
+  if (json.error) {
+    const code = json.error.code || '';
+    // 限流或图片未识别，可重试
+    if (code === 'rate_limit_error' || code === 'content_policy_violation') {
+      if (retryCount < parseInt($('retries').value)) {
+        return { success: false, retry: true, message: json.error.message };
+      }
+    }
+    return { success: false, retry: false, message: json.error.message };
+  }
+
+  return { success: false, retry: false, message: '未知错误' };
+}
+
+function renderTasks() {
+  const main = $('main');
+  $('emptyState')?.remove();
+
+  // 进度条
+  let progressBar = main.querySelector('.progress-bar');
+  if (!progressBar) {
+    progressBar = document.createElement('div');
+    progressBar.className = 'progress-bar';
+    progressBar.innerHTML = '<div class="fill" id="progressFill"></div>';
+    main.prepend(progressBar);
+  }
+
+  const done = tasks.filter(t => t.status === 'done').length;
+  const failed = tasks.filter(t => t.status === 'failed').length;
+  const total = tasks.length;
+  $('progressFill').style.width = `${((done + failed) / total * 100).toFixed(0)}%`;
+
+  // 统计
+  let stats = main.querySelector('.stats');
+  if (!stats) {
+    stats = document.createElement('div');
+    stats.className = 'stats';
+    main.insertBefore(stats, progressBar.nextSibling);
+  }
+  stats.innerHTML = `
+    <span>总计 <b>${total}</b></span>
+    <span>成功 <b style="color:var(--success)">${done}</b></span>
+    <span>失败 <b style="color:var(--danger)">${failed}</b></span>
+    <span>待处理 <b>${total - done - failed}</b></span>
+  `;
+
+  // 任务列表
+  let list = main.querySelector('.task-list');
+  if (!list) {
+    list = document.createElement('div');
+    list.className = 'task-list';
+    main.appendChild(list);
+  }
+
+  tasks.forEach((task, i) => {
+    let el = list.children[i];
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'task';
+      list.appendChild(el);
+    }
+
+    el.className = `task ${task.status}`;
+
+    const statusText = { pending: '等待中', processing: '生成中...', done: '完成', failed: '失败' };
+    const statusClass = task.status;
+
+    let bodyHTML = '';
+    if (task.status === 'processing') {
+      bodyHTML = `<div class="task-body"><div style="font-size:12px;color:var(--accent)">正在调用 API 生成...${task.retry ? ` (重试 ${task.retry})` : ''}</div></div>`;
+    } else if (task.status === 'done' && task.b64) {
+      const imgSrc = task.b64.startsWith('data:') ? task.b64 : `data:image/png;base64,${task.b64}`;
+      bodyHTML = `
+        <div class="task-body">
+          <div class="task-result">
+            <img src="${imgSrc}" alt="结果">
+            <div class="info">
+              <div class="time">耗时 ${task.time || '-'}s</div>
+              <a onclick="downloadImg(this, '${task.name}')">下载</a>
+            </div>
+          </div>
+        </div>`;
+    } else if (task.status === 'failed') {
+      bodyHTML = `<div class="task-body"><div class="task-error">${task.error || '生成失败'}</div></div>`;
+    }
+
+    el.innerHTML = `
+      <div class="task-header">
+        <div class="num">${i + 1}</div>
+        <div class="name">${task.name}</div>
+        <div class="status-badge ${statusClass}">${statusText[task.status]}</div>
+      </div>
+      ${bodyHTML}
+    `;
+  });
+}
+
+function downloadImg(a, name) {
+  const img = a.closest('.task-body').querySelector('img');
+  const link = document.createElement('a');
+  link.href = img.src;
+  link.download = `婚纱照_${name}.png`;
+  link.click();
+}
+
+function downloadAll() {
+  tasks.filter(t => t.status === 'done').forEach(t => {
+    const link = document.createElement('a');
+    const imgSrc = t.b64.startsWith('data:') ? t.b64 : `data:image/png;base64,${t.b64}`;
+    link.href = imgSrc;
+    link.download = `婚纱照_${t.name}.png`;
+    link.click();
+  });
+}
+
+async function startBatch() {
+  const srcFiles = Array.from($('srcFiles').files);
+  const styleFile = $('styleFile').files[0];
+  const apiKey = $('apiKey').value.trim();
+
+  if (!apiKey) { alert('请输入 API Key'); return; }
+  if (!srcFiles.length) { alert('请上传合照照片'); return; }
+  if (!styleFile) { alert('请上传参考妆造图'); return; }
+
+  localStorage.setItem('openai_api_key', apiKey);
+
+  stopped = false;
+  $('btnStart').style.display = 'none';
+  $('btnStop').style.display = 'block';
+
+  // 读取参考图
+  const styleDataUrl = await fileToDataUrl(styleFile);
+
+  // 初始化任务
+  tasks = srcFiles.map(f => ({
+    name: f.name.replace(/\.\w+$/, ''),
+    file: f,
+    status: 'pending',
+    b64: null,
+    time: null,
+    error: null,
+    retry: 0,
+  }));
+
+  renderTasks();
+
+  const delay = parseInt($('delay').value) * 1000;
+  const maxRetries = parseInt($('retries').value);
+
+  for (let i = 0; i < tasks.length; i++) {
+    if (stopped) break;
+
+    const task = tasks[i];
+    task.status = 'processing';
+    renderTasks();
+
+    // 读取合照原图
+    const srcDataUrl = await fileToDataUrl(task.file);
+
+    let success = false;
+    for (let retry = 0; retry <= maxRetries; retry++) {
+      if (stopped) break;
+
+      task.retry = retry;
+      if (retry > 0) {
+        const waitSec = 60 + retry * 30;
+        $('delayInfo').textContent = `重试 ${retry}/${maxRetries}，等待 ${waitSec}s...`;
+        await new Promise(r => setTimeout(r, waitSec * 1000));
+      }
+
+      const startTime = Date.now();
+      try {
+        const result = await callAPI(srcDataUrl, styleDataUrl, retry);
+        const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
+
+        if (result.success) {
+          task.status = 'done';
+          task.b64 = result.b64;
+          task.time = elapsed;
+          success = true;
+          break;
+        } else if (result.retry) {
+          task.error = result.message;
+          continue;
+        } else {
+          task.status = 'failed';
+          task.error = result.message;
+          break;
+        }
+      } catch (err) {
+        task.error = `网络错误: ${err.message}`;
+        if (retry < maxRetries) continue;
+        task.status = 'failed';
+        break;
+      }
+    }
+
+    if (!success && task.status !== 'failed') {
+      task.status = 'failed';
+    }
+
+    renderTasks();
+
+    // 间隔等待
+    if (i < tasks.length - 1 && !stopped) {
+      $('delayInfo').textContent = `等待 ${delay / 1000}s 后处理下一张...`;
+      await new Promise(r => setTimeout(r, delay));
+    }
+  }
+
+  $('btnStart').style.display = 'block';
+  $('btnStop').style.display = 'none';
+  $('delayInfo').textContent = stopped ? '已停止' : '全部完成';
+
+  // 添加下载全部按钮
+  if (tasks.some(t => t.status === 'done')) {
+    const main = $('main');
+    if (!main.querySelector('.btn-download-all')) {
+      const btn = document.createElement('button');
+      btn.className = 'btn btn-primary btn-download-all';
+      btn.style.cssText = 'position:fixed;bottom:24px;right:24px;width:auto;padding:10px 24px;z-index:100;box-shadow:0 4px 20px rgba(0,0,0,0.4)';
+      btn.textContent = '下载全部';
+      btn.onclick = downloadAll;
+      main.appendChild(btn);
+    }
+  }
+}
+
+function stopBatch() {
+  stopped = true;
+  $('delayInfo').textContent = '正在停止...';
+}
+</script>
+</body>
+</html>

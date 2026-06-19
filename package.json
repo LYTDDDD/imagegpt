@@ -1,0 +1,14 @@
+{
+  "name": "imagegpt",
+  "version": "1.0.0",
+  "description": "GPT-Image-2 婚纱照批量生成工作室",
+  "main": "proxy.cjs",
+  "scripts": {
+    "start": "node proxy.cjs",
+    "studio": "node proxy.cjs"
+  },
+  "dependencies": {
+    "socks": "^2.8.9",
+    "sharp": "^0.34.5"
+  }
+}
